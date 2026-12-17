@@ -1,13 +1,81 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10111b"><link rel="manifest" href="manifest.json"><title>InkQuest — Writing Tracker</title><link rel="stylesheet" href="style.css"></head>
-<body><header><div class="brand"><span class="sigil">✦</span><div><b>INKQUEST</b><small>YOUR WRITING ADVENTURE</small></div></div><button id="backupBtn" class="ghost">↥ Backup</button></header>
-<main><section class="hero"><div><p class="eyebrow">PLAYER DASHBOARD</p><h1>Forge your<br><em>next chapter.</em></h1><p class="muted">Every word moves your story forward.</p></div><div class="rank"><span>RANK</span><strong id="rank">NOVICE</strong><small id="xp">0 XP</small></div></section>
-<section class="stats"><article><small>TOTAL WORDS</small><strong id="totalWords">0</strong><span>Across all projects</span></article><article><small>ACTIVE QUESTS</small><strong id="activeCount">0</strong><span>Writing projects</span></article><article><small>WORDS TODAY</small><strong id="todayWords">0</strong><span>Today's progress</span></article></section>
-<section class="sectionhead"><div><p class="eyebrow">YOUR LIBRARY</p><h2>Writing quests</h2></div><button id="addBtn" class="primary">＋ New project</button></section><div id="projects" class="projects"></div>
-<section class="panel"><div class="sectionhead"><div><p class="eyebrow">ACTIVITY LOG</p><h2>Recent progress</h2></div><span class="muted">Last 7 days</span></div><div id="chart" class="chart"></div><div class="chartlabels"><span>7 days ago</span><span>Today</span></div></section>
-<section class="panel tools"><h2>Save your adventure</h2><p class="muted">Your data stays on this device. Export a backup regularly.</p><button id="exportBtn" class="secondary">Export backup</button><label class="secondary filebtn">Import backup<input id="importFile" type="file" accept="application/json"></label></section>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10111b">
+<link rel="manifest" href="manifest.json">
+<title>InkQuest — Writing Tracker</title><link rel="stylesheet" href="style.css">
+</head>
+<body><header><div class="brand"><span class="sigil">✦</span><div><b>INKQUEST</b><small>YOUR WRITING ADVENTURE</small></div>
+</div>
+<button id="backupBtn" class="ghost">↥ Backup</button>
+</header>
+<main><section class="hero"><div><p class="eyebrow">PLAYER DASHBOARD</p>
+<h1>Forge your<br><em>next chapter.</em></h1><p class="muted">Every word moves your story forward.</p>
+</div>
+<div class="rank"><span>RANK</span><strong id="rank">NOVICE</strong><small id="xp">0 XP</small></div>
+</section>
+<section class="stats"><article><small>TOTAL WORDS</small><strong id="totalWords">0</strong><span>Across all projects</span></article>
+<article><small>ACTIVE QUESTS</small><strong id="activeCount">0</strong><span>Writing projects</span></article>
+<article><small>WORDS TODAY</small><strong id="todayWords">0</strong><span>Today's progress</span></article>
+</section>
+<section class="sectionhead"><div><p class="eyebrow">YOUR LIBRARY</p>
+<h2>Writing quests</h2>
+</div>
+<button id="addBtn" class="primary">＋ New project</button>
+</section>
+<div id="projects" class="projects"></div>
+<section class="panel"><div class="sectionhead"><div><p class="eyebrow">ACTIVITY LOG</p>
+<h2>Recent progress</h2>
+</div>
+<span class="muted">Last 7 days</span></div>
+<div id="chart" class="chart"></div>
+<div class="chartlabels"><span>7 days ago</span><span>Today</span></div>
+</section>
+<section class="panel"><h2>Writing history</h2>
+<div id="history"></div>
+</section>
+<section class="panel tools"><h2>Save your adventure</h2>
+<p class="muted">Your data stays on this device. Export a backup regularly.</p>
+<button id="exportBtn" class="secondary">Export backup</button>
+<label class="secondary filebtn">Import backup<input id="importFile" type="file" accept="application/json"></label>
+</section>
 </main>
 <nav><a class="selected">⌂<small>Home</small></a><a href="#projects">▤<small>Projects</small></a><a href="#chart">⌁<small>Stats</small></a></nav>
-<dialog id="projectDialog"><form method="dialog" id="projectForm"><div class="modalhead"><div><p class="eyebrow">NEW ADVENTURE</p><h2>Create a project</h2></div><button class="ghost" value="cancel">✕</button></div><label>Novel / project title<input name="title" required maxlength="70" placeholder="The name of your story"></label><label>Genre<input name="genre" placeholder="Fantasy, progression fantasy..."></label><label>Description<textarea name="description" rows="2" placeholder="What is this story about?"></textarea></label><div class="twocol"><label>Word goal<input name="goal" type="number" min="1" placeholder="100000" required></label><label>Deadline<input name="deadline" type="date"></label></div><label>Starting word count<input name="start" type="number" min="0" value="0"></label><button class="primary full" type="submit">Create quest</button></form></dialog>
-<dialog id="logDialog"><form method="dialog" id="logForm"><div class="modalhead"><div><p class="eyebrow">QUEST UPDATE</p><h2>Log your words</h2></div><button class="ghost" value="cancel">✕</button></div><p id="logProjectName" class="muted"></p><label>Words written<input name="words" type="number" min="0" required placeholder="Today's word count"></label><label>Chapters completed<input name="chapters" type="number" min="0" value="0"></label><button class="primary full" type="submit">Save progress</button></form></dialog>
+<dialog id="projectDialog"><form method="dialog" id="projectForm"><div class="modalhead"><div><p class="eyebrow">NEW ADVENTURE</p>
+<h2>Create a project</h2>
+</div>
+<button type="button" class="ghost close" aria-label="Close">✕</button>
+</div>
+<label>Novel / project title<input name="title" required maxlength="70" placeholder="The name of your story"></label>
+<label>Genre<input name="genre" placeholder="Fantasy, progression fantasy..."></label>
+<label>Description<textarea name="description" rows="2" placeholder="What is this story about?"></textarea></label>
+<label>Start date<input name="startDate" type="date" required></label>
+<div class="twocol"><label>Word goal<input name="goal" type="number" min="1" placeholder="100000" required></label>
+<label>Deadline<input name="deadline" type="date"></label>
+</div>
+<label>Starting word count<input name="start" type="number" min="0" value="0"></label>
+<div class="twocol"><label>Chapters so far<input name="chapters" type="number" min="0" value="0"></label>
+<label>Chapter goal<input name="chapterGoal" type="number" min="0" value="0"></label>
+<label>Daily words<input name="daily" type="number" min="0" value="0"></label>
+<label>Weekly words<input name="weekly" type="number" min="0" value="0"></label>
+<label>Monthly words<input name="monthly" type="number" min="0" value="0"></label>
+<label>Status<select name="status"><option>Active</option><option>Paused</option><option>Completed</option></select></label>
+</div>
+<button type="button" id="deleteBtn" class="secondary full">Delete project</button>
+<button class="primary full" type="submit">Save project</button>
+</form>
+</dialog>
+<dialog id="logDialog"><form method="dialog" id="logForm"><div class="modalhead"><div><p class="eyebrow">QUEST UPDATE</p>
+<h2>Log your words</h2>
+</div>
+<button type="button" class="ghost close" aria-label="Close">✕</button>
+</div>
+<p id="logProjectName" class="muted"></p>
+<label>Date<input name="date" type="date" required></label>
+<label>Words written<input name="words" type="number" min="0" required placeholder="Today's word count"></label>
+<label>Chapters completed<input name="chapters" type="number" min="0" value="0"></label>
+<label>Notes<input name="notes" maxlength="200"></label>
+<button class="primary full" type="submit">Save progress</button>
+</form>
+</dialog>
 <script src="app.js"></script></body></html>
