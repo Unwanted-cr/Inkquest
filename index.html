@@ -41,6 +41,7 @@
 </section>
 </main>
 <nav><a class="selected">⌂<small>Home</small></a><a href="#projects">▤<small>Projects</small></a><a href="#chart">⌁<small>Stats</small></a></nav>
+<button id="fab" class="primary" hidden>＋ Log words</button>
 <dialog id="projectDialog"><form method="dialog" id="projectForm"><div class="modalhead"><div><p class="eyebrow">NEW ADVENTURE</p>
 <h2>Create a project</h2>
 </div>
@@ -70,9 +71,10 @@
 </div>
 <button type="button" class="ghost close" aria-label="Close">✕</button>
 </div>
-<p id="logProjectName" class="muted"></p>
+<label>Project<select name="project" id="logProject"></select></label>
 <label>Date<input name="date" type="date" required></label>
-<label>Words written<input name="words" type="number" min="0" required placeholder="Today's word count"></label>
+<label>Words written this session<input name="words" type="number" min="0" required placeholder="e.g. 450 (this session, not your total)" inputmode="numeric"></label>
+<div class="chips"><button type="button" data-add="100">+100</button><button type="button" data-add="250">+250</button><button type="button" data-add="500">+500</button></div>
 <label>Chapters completed<input name="chapters" type="number" min="0" value="0"></label>
 <label>Notes<input name="notes" maxlength="200"></label>
 <button class="primary full" type="submit">Save progress</button>
