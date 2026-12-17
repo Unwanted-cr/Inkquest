@@ -73,6 +73,8 @@ $("chart").closest("section").querySelector(".sectionhead span").hidden=true;
 tabs.onclick=e=>{if(!e.target.dataset.period)return;period=e.target.dataset.period;drawChart()};
 const badges=document.createElement("section");badges.className="panel";
 $("history").closest("section").before(badges);
+let shownBadges=0;
+badges.onclick=e=>{const action=e.target.dataset.badges;if(!action)return;shownBadges=action==="more"?shownBadges+6:0;drawBadges()};
 function drawBadges(){
   const met=d=>db.projects.some(p=>p.daily>0&&sum(db.logs.filter(x=>x.projectId===p.id&&x.date===d))>=p.daily);
   const days=[...new Set(db.logs.map(x=>x.date))].sort().filter(met);
@@ -84,8 +86,12 @@ function drawBadges(){
   for(const [n,w] of [["Story Kindler",12000],["Novelist",100000],["Saga Builder",250000],["Epic Author",500000],["Million Word Legend",1e6],["World Architect",2.5e6],["Titan of Serials",5e6],["Eternal Chronicler",1e7],["Beyond the Longest Tales",17e6]])list.push([n,`Log ${fmt(w)} words`,total,w]);
   for(const [n,c] of [["Chapter Chaser",20],["Arc Weaver",50],["Hundred Chapters",100],["Serial Veteran",500],["Thousand Chapters",1000]])list.push([n,`Complete ${fmt(c)} chapters`,chapters,c]);
   for(const [n,d] of [["Five Day Spark",5],["Month of Ink",30],["Hundred Day Flame",100],["Year of Ink",365]])list.push([n,`Meet a daily goal ${d} days in a row`,best,d]);
-  const wasOpen=badges.querySelector("details")?.open;
-  badges.innerHTML=`<details${wasOpen?" open":""}><summary style="font:700 22px Rajdhani,sans-serif;cursor:pointer">Streak and achievements</summary><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p>`+[...list].sort((a,b)=>Math.min(1,b[2]/b[3])-Math.min(1,a[2]/a[3])).map(([n,how,have,need])=>{const v=Math.min(have,need),ok=have>=need;return `<div class="entry" style="display:block"><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}<div class="bar"><i style="width:${v/need*100}%"></i></div><small>${n==="Novel Finisher"?v+"%":fmt(v)+" / "+fmt(need)}</small></div>`}).join("")+"</details>";
+  const card=([n,how,have,need])=>{const v=Math.min(have,need),ok=have>=need;return `<div class="entry" style="display:block"><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}<div class="bar"><i style="width:${v/need*100}%"></i></div><small>${n==="Novel Finisher"?v+"%":fmt(v)+" / "+fmt(need)}</small></div>`};
+  const ratio=x=>Math.min(1,x[2]/x[3]), finished=list.filter(x=>x[2]>=x[3]), rest=list.filter(x=>x[2]<x[3]).sort((a,b)=>ratio(b)-ratio(a));
+  badges.innerHTML=`<h2>Streak and achievements</h2><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p><p class="muted">Completed: ${finished.length} of ${list.length}</p>`
+    +finished.map(card).join("")+rest.slice(0,shownBadges).map(card).join("")
+    +(shownBadges<rest.length?`<button class="secondary full" data-badges="more">▼ Show ${Math.min(6,rest.length-shownBadges)} more</button>`:"")
+    +(shownBadges?'<button class="secondary full" data-badges="less">▲ Show less</button>':"");
   const done=list.filter(x=>x[2]>=x[3]).map(x=>x[0]), seen=JSON.parse(localStorage.getItem("inkquest-badges")||"null");
   if(seen)done.filter(n=>!seen.includes(n)).forEach(n=>queue.push(n));
   localStorage.setItem("inkquest-badges",JSON.stringify([...new Set([...(seen||[]),...done])]));
@@ -115,7 +121,7 @@ function tick(){
   if(limit&&secs>=limit&&!buzzed){buzzed=true;navigator.vibrate?.([300,150,300]);$("sprintBtn").textContent="Time's up! Log words"}
   else if(limit&&secs>=limit)$("sprintBtn").textContent="Time's up! Log words";
 }
-function fillSprint(){$("sprintProject").innerHTML=db.projects.filter(p=>p.status==="Active").map(p=>`<option value="${+p.id}">${esc(p.title)}</option>`).join("");if(sprint)$("sprintProject").value=sprint.id}
+function fillSprint(){$("sprintProject").innerHTML=db.projects.filter(p=>p.status==="Active").map(p=>`<option value="${+p.id}">${esc(p.title)}</option>`).join("");const chosen=sprint?.id??homeProject()?.id;if(chosen)$("sprintProject").value=chosen}
 $("sprintBtn").onclick=()=>{
   if(!sprint){
     const id=+$("sprintProject").value;if(!id)return alert("Create an active project first.");
@@ -157,6 +163,22 @@ cal.onclick=e=>{
     gcal("InkQuest writing time",`${stamp(start)}/${stamp(end)}`,"&recur="+encodeURIComponent("RRULE:FREQ=DAILY"));
   }
 };
+let view="home", ready=false;
+const homeProject=()=>db.projects.find(p=>p.id===db.homeId)||db.projects.find(p=>p.status==="Active")||db.projects[0];
+function applyView(){
+  if(!ready)return;
+  const show=(el,on)=>{if(el)el.hidden=!on}, home=view==="home", lib=view==="projects", stats=view==="stats", chosen=homeProject();
+  show(document.querySelector(".hero"),home);show(document.querySelector("section.stats"),home);show(timer,home);
+  show($("addBtn").closest("section"),lib||(home&&!chosen));show($("projects"),!stats);
+  for(const el of [$("chart").closest("section"),cal,badges,$("history").closest("section"),$("exportBtn").closest("section")])show(el,stats);
+  for(const card of $("projects").querySelectorAll("article.project")){
+    const id=+card.querySelector("[data-edit]").dataset.edit, mine=id===chosen?.id;
+    show(card,lib||mine);
+    if(lib){const b=document.createElement("button");b.dataset.home=id;b.textContent=mine?"★ On Home":"Show on Home";card.querySelector(".actions").append(b)}
+  }
+  document.querySelectorAll("nav a").forEach((a,i)=>a.classList.toggle("selected",["home","projects","stats"][i]===view));
+}
+function goTo(next){view=next;render();window.scrollTo(0,0)}
 function render(){
   const words=db.projects.reduce((s,p)=>s+p.words,0), xp=Math.floor(words/100);
   $("totalWords").textContent=fmt(words);
@@ -173,6 +195,7 @@ function render(){
   fillSprint();
   tick();
   drawCalendar();
+  applyView();
   $("history").innerHTML=db.logs.map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)||b[1]-a[1]).slice(0,30).map(([x,i])=>`<div class="entry"><span>${esc(x.date)} · ${esc(db.projects.find(p=>p.id===x.projectId)?.title)}<br>${fmt(x.words)} words, ${fmt(x.chapters)} ch. ${esc(x.notes)}</span><button class="ghost" data-remove="${i}">Delete</button></div>`).join("")||'<p class="muted">No entries yet.</p>';
 }
 const pf=$("projectForm"), lf=$("logForm"), nums=["goal","chapters","chapterGoal","daily","weekly","monthly"];
@@ -214,6 +237,7 @@ $("deleteBtn").onclick=()=>{
 };
 $("projects").onclick=e=>{
   const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.home){db.homeId=+b.dataset.home;save();return goTo("home")}
   const p=db.projects.find(x=>x.id===+(b.dataset.log||b.dataset.edit));
   if(b.dataset.edit)return openProject(p);
   logging=p;lf.reset();lf.elements.date.value=lf.elements.date.max=today();$("logProjectName").textContent=p.title;$("logDialog").showModal();
@@ -259,7 +283,9 @@ function nudge(){
   $("projects").before(box);
 }
 if(typeof indexedDB!=="undefined")loadStored().catch(()=>{}).then(nudge);
-const VERSION="0.3.0";
+const VERSION="0.3.2";
 const versionTag=document.createElement("p");versionTag.className="muted";versionTag.style.textAlign="center";versionTag.textContent="InkQuest v"+VERSION;
 $("projects").before(versionTag);
+document.querySelectorAll("nav a").forEach((a,i)=>a.onclick=e=>{e.preventDefault();goTo(["home","projects","stats"][i])});
+ready=true;render();
  
