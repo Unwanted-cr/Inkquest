@@ -1,0 +1,1 @@
+InkQuest v0.2. Upload these files to your GitHub Pages repository root. Export backups regularly. Data remains in this browser on this device.
