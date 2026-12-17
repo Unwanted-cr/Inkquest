@@ -40,6 +40,7 @@ function goals(p){
 }
 let period="daily";
 function drawChart(){
+  for(const b of tabs.children){const on=b.dataset.period===period;b.style.background=on?"#8064d5":"var(--panel2)";b.style.borderColor=on?"#c7b7ff":"var(--line)";b.style.color=on?"#fff":"var(--text)";}
   const t=today(), monday=add(t,-((date(t).getDay()+6)%7)), month=n=>{const d=date(t);d.setDate(1);d.setMonth(d.getMonth()+n);return iso(d)};
   const count={daily:7,weekly:8,monthly:6}[period];
   const start=i=>period==="daily"?add(t,i):period==="weekly"?add(monday,i*7):month(i);
@@ -58,6 +59,16 @@ tabs.innerHTML=["daily","weekly","monthly"].map(p=>`<button data-period="${p}">$
 $("chart").before(tabs);
 $("chart").closest("section").querySelector(".sectionhead span").hidden=true;
 tabs.onclick=e=>{if(!e.target.dataset.period)return;period=e.target.dataset.period;drawChart()};
+const badges=document.createElement("section");badges.className="panel";
+$("history").closest("section").before(badges);
+function drawBadges(){
+  const met=d=>db.projects.some(p=>p.daily>0&&sum(db.logs.filter(x=>x.projectId===p.id&&x.date===d))>=p.daily);
+  const days=[...new Set(db.logs.map(x=>x.date))].sort().filter(met);
+  let run=0,best=0,prev;for(const d of days){run=prev&&add(prev,1)===d?run+1:1;best=Math.max(best,run);prev=d}
+  const current=prev&&gap(prev,today())<=1?run:0, total=sum(db.logs);
+  const list=[["First Words","Record a writing session",total>0],["First Chapter","Complete a chapter",db.logs.some(x=>x.chapters>0)],["Word Warrior","Log 10,000 words",total>=10000],["Consistent Writer","Meet a daily goal 7 days in a row",best>=7],["Marathon Writer","Log 50,000 words",total>=50000],["Novel Finisher","Complete a project",db.projects.some(p=>p.status==="Completed"||p.words>=p.goal)]];
+  badges.innerHTML=`<h2>Streak and achievements</h2><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p>`+list.map(([n,how,ok])=>`<div class="entry" style="opacity:${ok?1:.45}"><span><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}</span></div>`).join("");
+}
 function render(){
   const words=db.projects.reduce((s,p)=>s+p.words,0), xp=Math.floor(words/100);
   $("totalWords").textContent=fmt(words);
@@ -70,6 +81,7 @@ function render(){
     return `<article class="project"><div class="projecttop"><div><h3>${esc(p.title)}</h3><span class="tag">${esc(p.genre||"Uncategorized")} · ${esc(p.status)}</span></div><strong class="percent">${pct}%</strong></div><div class="bar"><i style="width:${pct}%"></i></div><div class="projectmeta"><span>${fmt(p.words)} / ${fmt(p.goal)} words</span><span>${fmt(p.chapters)}${p.chapterGoal?" / "+fmt(p.chapterGoal):""} chapters</span></div><p class="muted">${pace(p)}</p>${goals(p)}<div class="actions"><button data-log="${+p.id}">＋ Log progress</button><button data-edit="${+p.id}">Edit</button></div></article>`;
   }).join("")||'<div class="empty">Create a writing project to begin your first quest.</div>';
   drawChart();
+  drawBadges();
   $("history").innerHTML=db.logs.map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)||b[1]-a[1]).slice(0,30).map(([x,i])=>`<div class="entry"><span>${esc(x.date)} · ${esc(db.projects.find(p=>p.id===x.projectId)?.title)}<br>${fmt(x.words)} words, ${fmt(x.chapters)} ch. ${esc(x.notes)}</span><button class="ghost" data-remove="${i}">Delete</button></div>`).join("")||'<p class="muted">No entries yet.</p>';
 }
 const pf=$("projectForm"), lf=$("logForm"), nums=["goal","chapters","chapterGoal","daily","weekly","monthly"];
