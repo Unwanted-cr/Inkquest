@@ -38,6 +38,26 @@ function goals(p){
     return `<div class="goal">${name}: ${fmt(now)} / ${fmt(goal)} ${now>=goal?"✓ achieved":"(in progress)"}${past}</div>`;
   }).join("");
 }
+let period="daily";
+function drawChart(){
+  const t=today(), monday=add(t,-((date(t).getDay()+6)%7)), month=n=>{const d=date(t);d.setDate(1);d.setMonth(d.getMonth()+n);return iso(d)};
+  const count={daily:7,weekly:8,monthly:6}[period];
+  const start=i=>period==="daily"?add(t,i):period==="weekly"?add(monday,i*7):month(i);
+  const bars=Array.from({length:count},(_,i)=>{
+    const from=start(i-count+1), to=start(i-count+2), d=date(from);
+    const label=period==="daily"?"SMTWTFS"[d.getDay()]:period==="weekly"?`${d.getDate()}/${d.getMonth()+1}`:d.toLocaleString("en",{month:"short"});
+    return {label,words:sum(db.logs.filter(x=>x.date>=from&&x.date<to))};
+  });
+  const goal=db.projects.filter(p=>p.status==="Active").reduce((s,p)=>s+(p[period]||0),0), max=Math.max(1,goal,...bars.map(b=>b.words));
+  $("chart").innerHTML=bars.map(b=>`<div class="chartcol"><small>${b.words>=1000?+(b.words/1000).toFixed(1)+"k":b.words}</small><i style="height:${Math.max(3,b.words/max*65)}%${goal&&b.words>=goal?";background:#e8b85b":""}"></i><small>${b.label}</small></div>`).join("");
+  const unit={daily:"day",weekly:"week",monthly:"month"}[period];
+  document.querySelector(".chartlabels").textContent=goal?`Current goal: ${fmt(goal)} words a ${unit}. Gold bars reach it.`:"Set a goal on a project to compare.";
+}
+const tabs=document.createElement("div");tabs.className="actions";
+tabs.innerHTML=["daily","weekly","monthly"].map(p=>`<button data-period="${p}">${p[0].toUpperCase()+p.slice(1)}</button>`).join("");
+$("chart").before(tabs);
+$("chart").closest("section").querySelector(".sectionhead span").hidden=true;
+tabs.onclick=e=>{if(!e.target.dataset.period)return;period=e.target.dataset.period;drawChart()};
 function render(){
   const words=db.projects.reduce((s,p)=>s+p.words,0), xp=Math.floor(words/100);
   $("totalWords").textContent=fmt(words);
@@ -49,8 +69,7 @@ function render(){
     const pct=Math.min(100,Math.floor(p.words/p.goal*100));
     return `<article class="project"><div class="projecttop"><div><h3>${esc(p.title)}</h3><span class="tag">${esc(p.genre||"Uncategorized")} · ${esc(p.status)}</span></div><strong class="percent">${pct}%</strong></div><div class="bar"><i style="width:${pct}%"></i></div><div class="projectmeta"><span>${fmt(p.words)} / ${fmt(p.goal)} words</span><span>${fmt(p.chapters)}${p.chapterGoal?" / "+fmt(p.chapterGoal):""} chapters</span></div><p class="muted">${pace(p)}</p>${goals(p)}<div class="actions"><button data-log="${+p.id}">＋ Log progress</button><button data-edit="${+p.id}">Edit</button></div></article>`;
   }).join("")||'<div class="empty">Create a writing project to begin your first quest.</div>';
-  const days=Array.from({length:7},(_,i)=>add(today(),i-6)), vals=days.map(d=>sum(db.logs.filter(x=>x.date===d))), max=Math.max(1,...vals);
-  $("chart").innerHTML=vals.map((v,i)=>`<div class="chartcol" title="${v} words"><i style="height:${Math.max(3,v/max*88)}%"></i><small>${"SMTWTFS"[date(days[i]).getDay()]}</small></div>`).join("");
+  drawChart();
   $("history").innerHTML=db.logs.map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)||b[1]-a[1]).slice(0,30).map(([x,i])=>`<div class="entry"><span>${esc(x.date)} · ${esc(db.projects.find(p=>p.id===x.projectId)?.title)}<br>${fmt(x.words)} words, ${fmt(x.chapters)} ch. ${esc(x.notes)}</span><button class="ghost" data-remove="${i}">Delete</button></div>`).join("")||'<p class="muted">No entries yet.</p>';
 }
 const pf=$("projectForm"), lf=$("logForm"), nums=["goal","chapters","chapterGoal","daily","weekly","monthly"];
