@@ -111,6 +111,36 @@ $("sprintBtn").onclick=()=>{
   logging=p;lf.reset();lf.elements.date.value=lf.elements.date.max=today();lf.elements.notes.value=`Sprint: ${mins} min`;$("logProjectName").textContent=p.title;$("logDialog").showModal();
 };
 setInterval(tick,1000);
+const cal=document.createElement("section");cal.className="panel";
+cal.innerHTML='<details><summary style="font:700 22px Rajdhani,sans-serif;cursor:pointer">Calendar and reminders</summary><div class="actions"><button data-move="-1">‹ Previous</button><button data-move="1">Next ›</button></div><h3 id="calTitle"></h3><div id="calGrid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center"></div><p class="muted">Green: you wrote. Gold border: deadline. Tap a day for details.</p><p id="calInfo" class="muted"></p><div id="deadlines"></div><label class="muted">Daily writing time<input id="remindTime" type="time" value="20:00"></label><button id="remindBtn" class="secondary full">Add daily reminder to Google Calendar</button></details>';
+$("history").closest("section").before(cal);
+let offset=0;
+const compact=d=>d.replaceAll("-",""), gcal=(title,dates,extra="")=>window.open(`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${dates}${extra}`,"_blank");
+function drawCalendar(){
+  const first=date(today());first.setDate(1);first.setMonth(first.getMonth()+offset);
+  const length=new Date(first.getFullYear(),first.getMonth()+1,0).getDate(), blank=(first.getDay()+6)%7;
+  $("calTitle").textContent=first.toLocaleString("en",{month:"long",year:"numeric"});
+  $("calGrid").innerHTML=["M","T","W","T","F","S","S"].map(d=>`<small>${d}</small>`).join("")+"<span></span>".repeat(blank)+Array.from({length},(_,i)=>{
+    const d=add(iso(first),i), wrote=db.logs.some(x=>x.date===d&&x.words>0), due=db.projects.some(p=>p.deadline===d&&p.status!=="Completed");
+    return `<button data-day="${d}" style="padding:9px 0;border-radius:8px;color:var(--text);background:${wrote?"#2f7d5b":"var(--panel2)"};border:2px solid ${due?"var(--gold)":d===today()?"var(--violet)":"transparent"}">${i+1}</button>`;
+  }).join("");
+  $("deadlines").innerHTML=db.projects.filter(p=>p.deadline&&p.deadline>=today()&&p.status!=="Completed").sort((a,b)=>a.deadline.localeCompare(b.deadline)).map(p=>`<div class="entry"><span><b>${esc(p.title)}</b><br>${esc(p.deadline)} · ${gap(today(),p.deadline)} days away</span><button class="ghost" data-due="${+p.id}">Add to calendar</button></div>`).join("");
+}
+cal.onclick=e=>{
+  const b=e.target.closest("button");if(!b)return;
+  const {move,day,due}=b.dataset;
+  if(move){offset+=+move;$("calInfo").textContent="";drawCalendar()}
+  if(day){
+    const names=db.projects.filter(p=>p.deadline===day).map(p=>p.title);
+    $("calInfo").textContent=`${day}: ${fmt(sum(db.logs.filter(x=>x.date===day)))} words written${names.length?". Deadline: "+names.join(", "):""}`;
+  }
+  if(due){const p=db.projects.find(x=>x.id===+due);gcal(`Deadline: ${p.title}`,`${compact(p.deadline)}/${compact(add(p.deadline,1))}`)}
+  if(b.id==="remindBtn"){
+    const t=$("remindTime").value;if(!t)return alert("Choose a time first.");
+    const start=new Date(`${today()}T${t}`), end=new Date(start.getTime()+30*60000), stamp=d=>compact(iso(d))+"T"+String(d.getHours()).padStart(2,"0")+String(d.getMinutes()).padStart(2,"0")+"00";
+    gcal("InkQuest writing time",`${stamp(start)}/${stamp(end)}`,"&recur="+encodeURIComponent("RRULE:FREQ=DAILY"));
+  }
+};
 function render(){
   const words=db.projects.reduce((s,p)=>s+p.words,0), xp=Math.floor(words/100);
   $("totalWords").textContent=fmt(words);
@@ -126,6 +156,7 @@ function render(){
   drawBadges();
   fillSprint();
   tick();
+  drawCalendar();
   $("history").innerHTML=db.logs.map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)||b[1]-a[1]).slice(0,30).map(([x,i])=>`<div class="entry"><span>${esc(x.date)} · ${esc(db.projects.find(p=>p.id===x.projectId)?.title)}<br>${fmt(x.words)} words, ${fmt(x.chapters)} ch. ${esc(x.notes)}</span><button class="ghost" data-remove="${i}">Delete</button></div>`).join("")||'<p class="muted">No entries yet.</p>';
 }
 const pf=$("projectForm"), lf=$("logForm"), nums=["goal","chapters","chapterGoal","daily","weekly","monthly"];
@@ -177,3 +208,4 @@ $("importFile").onchange=async e=>{
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
 
 render();
+ 
