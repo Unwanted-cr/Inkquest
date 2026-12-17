@@ -175,13 +175,3 @@ $("importFile").onchange=async e=>{
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
 
 render();
-d="inkquest-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-};
-$("importFile").onchange=async e=>{
-  try{const x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.projects)||!Array.isArray(x.logs))throw 0;
-    if(confirm("Replace current data with this backup?")){db=upgrade(x);save()}
-  }catch{alert("That backup file is not valid.")}
-  e.target.value="";
-};
-if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
-render();
