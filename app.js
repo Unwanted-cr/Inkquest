@@ -47,12 +47,17 @@ function drawChart(){
   const bars=Array.from({length:count},(_,i)=>{
     const from=start(i-count+1), to=start(i-count+2), d=date(from);
     const label=period==="daily"?"SMTWTFS"[d.getDay()]:period==="weekly"?`${d.getDate()}/${d.getMonth()+1}`:d.toLocaleString("en",{month:"short"});
-    return {label,words:sum(db.logs.filter(x=>x.date>=from&&x.date<to))};
+    const logs=db.logs.filter(x=>x.date>=from&&x.date<to), words=sum(logs);
+    const due=db.projects.filter(p=>p.status==="Active"&&p[period]>0&&p.startDate<=from), target=due.reduce((s,p)=>s+p[period],0);
+    const ratio=target?sum(logs.filter(x=>due.some(p=>p.id===x.projectId)))/target:null, open=to>t;
+    const color=ratio===null?"#8b6de0":ratio>=1.5?"#5ee7ff":ratio>=1.25?"#ffc94a":ratio>=1?"#4fdd8f":open?"#8b6de0":"#ff5d6c";
+    return {label,words,color};
   });
   const goal=db.projects.filter(p=>p.status==="Active").reduce((s,p)=>s+(p[period]||0),0), max=Math.max(1,goal,...bars.map(b=>b.words));
-  $("chart").innerHTML=bars.map(b=>`<div class="chartcol"><small>${b.words>=1000?+(b.words/1000).toFixed(1)+"k":b.words}</small><i style="height:${Math.max(3,b.words/max*65)}%${goal&&b.words>=goal?";background:#e8b85b":""}"></i><small>${b.label}</small></div>`).join("");
+  $("chart").innerHTML=bars.map(b=>`<div class="chartcol"><small>${b.words>=1000?+(b.words/1000).toFixed(1)+"k":b.words}</small><i style="height:${Math.max(3,b.words/max*65)}%;background:${b.color};box-shadow:0 0 10px ${b.color}66"></i><small>${b.label}</small></div>`).join("");
   const unit={daily:"day",weekly:"week",monthly:"month"}[period];
-  document.querySelector(".chartlabels").textContent=goal?`Current goal: ${fmt(goal)} words a ${unit}. Gold bars reach it.`:"Set a goal on a project to compare.";
+  const key=[["#ff5d6c","Missed"],["#8b6de0","In progress or no goal"],["#4fdd8f","Achieved"],["#ffc94a","125%+"],["#5ee7ff","150%+"]].map(([c,n])=>`<span style="margin-right:10px;white-space:nowrap"><b style="color:${c}">●</b> ${n}</span>`).join("");
+  document.querySelector(".chartlabels").innerHTML=`<div>${goal?`Current goal: ${fmt(goal)} words a ${unit}`:"Set a goal on a project to compare."}<br>${key}</div>`;
 }
 const tabs=document.createElement("div");tabs.className="actions";
 tabs.innerHTML=["daily","weekly","monthly"].map(p=>`<button data-period="${p}">${p[0].toUpperCase()+p.slice(1)}</button>`).join("");
@@ -69,8 +74,11 @@ function drawBadges(){
   const chapters=db.logs.reduce((s,x)=>s+x.chapters,0);
   const finish=Math.max(0,...db.projects.map(p=>p.status==="Completed"?100:Math.min(100,Math.floor(p.words/p.goal*100))));
   const list=[["First Words","Record a writing session",total>0?1:0,1],["First Chapter","Complete a chapter",chapters,1],["Word Warrior","Log 10,000 words",total,10000],["Consistent Writer","Meet a daily goal 7 days in a row",best,7],["Marathon Writer","Log 50,000 words",total,50000],["Novel Finisher","Complete a project",finish,100]];
+  for(const [n,w] of [["Story Kindler",12000],["Novelist",100000],["Saga Builder",250000],["Epic Author",500000],["Million Word Legend",1e6],["World Architect",2.5e6],["Titan of Serials",5e6],["Eternal Chronicler",1e7],["Beyond the Longest Tales",17e6]])list.push([n,`Log ${fmt(w)} words`,total,w]);
+  for(const [n,c] of [["Chapter Chaser",20],["Arc Weaver",50],["Hundred Chapters",100],["Serial Veteran",500],["Thousand Chapters",1000]])list.push([n,`Complete ${fmt(c)} chapters`,chapters,c]);
+  for(const [n,d] of [["Five Day Spark",5],["Month of Ink",30],["Hundred Day Flame",100],["Year of Ink",365]])list.push([n,`Meet a daily goal ${d} days in a row`,best,d]);
   const wasOpen=badges.querySelector("details")?.open;
-  badges.innerHTML=`<details${wasOpen?" open":""}><summary style="font:700 22px Rajdhani,sans-serif;cursor:pointer">Streak and achievements</summary><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p>`+[...list].sort((a,b)=>Math.min(1,b[2]/b[3])-Math.min(1,a[2]/a[3])).map(([n,how,have,need])=>{const v=Math.min(have,need),ok=have>=need;return `<div class="entry" style="display:block"><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}<div class="bar"><i style="width:${v/need*100}%"></i></div><small>${need===100?v+"%":fmt(v)+" / "+fmt(need)}</small></div>`}).join("")+"</details>";
+  badges.innerHTML=`<details${wasOpen?" open":""}><summary style="font:700 22px Rajdhani,sans-serif;cursor:pointer">Streak and achievements</summary><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p>`+[...list].sort((a,b)=>Math.min(1,b[2]/b[3])-Math.min(1,a[2]/a[3])).map(([n,how,have,need])=>{const v=Math.min(have,need),ok=have>=need;return `<div class="entry" style="display:block"><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}<div class="bar"><i style="width:${v/need*100}%"></i></div><small>${n==="Novel Finisher"?v+"%":fmt(v)+" / "+fmt(need)}</small></div>`}).join("")+"</details>";
   const done=list.filter(x=>x[2]>=x[3]).map(x=>x[0]), seen=JSON.parse(localStorage.getItem("inkquest-badges")||"null");
   if(seen)done.filter(n=>!seen.includes(n)).forEach(n=>queue.push(n));
   localStorage.setItem("inkquest-badges",JSON.stringify([...new Set([...(seen||[]),...done])]));
@@ -78,6 +86,7 @@ function drawBadges(){
 }
 const css=document.createElement("style");
 css.textContent=".unlock{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:#05050be6;text-align:center}.unlock div{animation:pop .7s cubic-bezier(.2,1.6,.4,1)}.unlock span{display:block;font-size:90px;animation:spin 1s ease-out}@keyframes pop{from{transform:scale(.2);opacity:0}}@keyframes spin{from{transform:rotate(-360deg)}}@media(prefers-reduced-motion:reduce){.unlock *{animation:none!important}}";
+css.textContent+="body{background:radial-gradient(circle at 90% 0,#3b2370 0,transparent 40%),radial-gradient(circle at 0 45%,#12324a 0,transparent 35%),#0e0f1a;background-attachment:fixed}.panel,.project,.stats article{background:linear-gradient(145deg,#222540,#171927);border-color:#8b6de044;border-radius:18px;box-shadow:0 8px 24px #0006,inset 0 1px #ffffff0d}.stats article{border-top:3px solid #a78bfa}.stats article:nth-child(2){border-top-color:#e8b85b}.stats article:nth-child(3){border-top-color:#4fdd8f}.stats strong{font-size:30px;color:#fff;text-shadow:0 0 14px #a78bfa88}.rank{animation:glow 3s ease-in-out infinite alternate}.bar{height:10px}.bar i{box-shadow:0 0 12px #e8b85baa}button{transition:transform .15s}button:active{transform:scale(.96)}summary{padding:4px 0}@keyframes glow{to{box-shadow:0 0 28px #e8b85b55}}@media(prefers-reduced-motion:reduce){.rank{animation:none}button{transition:none}}";
 document.head.append(css);
 const queue=[];let showing=false;
 function celebrate(){
@@ -147,7 +156,7 @@ function render(){
   $("todayWords").textContent=fmt(sum(db.logs.filter(x=>x.date===today())));
   $("activeCount").textContent=db.projects.filter(p=>p.status==="Active").length;
   $("xp").textContent=fmt(xp)+" XP";
-  $("rank").textContent=xp>=1000?"LEGEND":xp>=500?"MASTER":xp>=200?"VETERAN":xp>=50?"ADVENTURER":"NOVICE";
+  $("rank").textContent=xp>=8000?"WORLDBUILDER":xp>=5000?"IMMORTAL":xp>=1500?"MYTHIC":xp>=1000?"LEGEND":xp>=500?"MASTER":xp>=200?"VETERAN":xp>=50?"ADVENTURER":"NOVICE";
   $("projects").innerHTML=db.projects.map(p=>{
     const pct=Math.min(100,Math.floor(p.words/p.goal*100));
     return `<article class="project"><div class="projecttop"><div><h3>${esc(p.title)}</h3><span class="tag">${esc(p.genre||"Uncategorized")} · ${esc(p.status)}</span></div><strong class="percent">${pct}%</strong></div><div class="bar"><i style="width:${pct}%"></i></div><div class="projectmeta"><span>${fmt(p.words)} / ${fmt(p.goal)} words</span><span>${fmt(p.chapters)}${p.chapterGoal?" / "+fmt(p.chapterGoal):""} chapters</span></div><p class="muted">${pace(p)}</p>${goals(p)}<div class="actions"><button data-log="${+p.id}">＋ Log progress</button><button data-edit="${+p.id}">Edit</button></div></article>`;
