@@ -1,9 +1,103 @@
-const KEY="inkquest-v1";let db=JSON.parse(localStorage.getItem(KEY)||'{"projects":[],"logs":[]}');let selected=null;const $=id=>document.getElementById(id);const save=()=>localStorage.setItem(KEY,JSON.stringify(db));const fmt=n=>Number(n||0).toLocaleString();const today=()=>new Date().toISOString().slice(0,10);
-function totals(){let words=db.projects.reduce((s,p)=>s+p.words,0),tw=db.logs.filter(x=>x.date===today()).reduce((s,x)=>s+x.words,0);$("totalWords").textContent=fmt(words);$("todayWords").textContent=fmt(tw);$("activeCount").textContent=db.projects.length;let xp=Math.floor(words/100);$("xp").textContent=fmt(xp)+" XP";$("rank").textContent=xp>=1000?"LEGEND":xp>=500?"MASTER":xp>=200?"VETERAN":xp>=50?"ADVENTURER":"NOVICE"}
-function render(){totals();let root=$("projects");root.innerHTML="";if(!db.projects.length)root.innerHTML='<div class="empty">✧ Your first quest awaits.<br><br>Create a writing project to begin your adventure.</div>';db.projects.forEach(p=>{let pct=Math.min(100,Math.floor(p.words/p.goal*100));let d=p.deadline?Math.ceil((new Date(p.deadline)-new Date(today()))/86400000):null;let card=document.createElement("article");card.className="project";card.innerHTML=`<div class="projecttop"><div><h3></h3><span class="tag"></span></div><strong class="percent">${pct}%</strong></div><div class="bar"><i style="width:${pct}%"></i></div><div class="projectmeta"><span>${fmt(p.words)} / ${fmt(p.goal)} words</span><span>${d===null?"No deadline":d<0?"Deadline passed":d+" days left"}</span></div><div class="actions"><button data-log="${p.id}">＋ Log progress</button><button data-edit="${p.id}">Details</button></div>`;card.querySelector("h3").textContent=p.title;card.querySelector(".tag").textContent=p.genre||"Uncategorized";root.append(card)});drawChart()}
-function drawChart(){let days=Array.from({length:7},(_,i)=>{let d=new Date();d.setDate(d.getDate()-(6-i));return d.toISOString().slice(0,10)});let vals=days.map(d=>db.logs.filter(x=>x.date===d).reduce((s,x)=>s+x.words,0));let max=Math.max(1,...vals);$("chart").innerHTML=vals.map((v,i)=>`<div class="chartcol"><i style="height:${Math.max(3,v/max*88)}%"></i><small>${["S","M","T","W","T","F","S"][new Date(days[i]+"T12:00:00").getDay()]}</small></div>`).join("")}
-$("addBtn").onclick=()=>$("projectDialog").showModal();$("projectForm").onsubmit=e=>{e.preventDefault();let f=new FormData(e.target),p={id:Date.now(),title:f.get("title").trim(),genre:f.get("genre").trim(),description:f.get("description").trim(),goal:+f.get("goal"),deadline:f.get("deadline"),words:+f.get("start")||0,chapters:0};db.projects.push(p);save();e.target.reset();$("projectDialog").close();render()};
-$("projects").onclick=e=>{let b=e.target.closest("button");if(!b)return;let p=db.projects.find(x=>x.id===+(b.dataset.log||b.dataset.edit));if(!p)return;if(b.dataset.log){selected=p.id;$("logProjectName").textContent=p.title;$("logDialog").showModal()}else alert(`${p.title}\n\n${p.description||"No description"}\n\nWords: ${fmt(p.words)}\nChapters: ${p.chapters}\nGoal: ${fmt(p.goal)}\n\nTo edit project details, use backup/export for now; editing tools are coming in the next build.`)};
-$("logForm").onsubmit=e=>{e.preventDefault();let f=new FormData(e.target),words=+f.get("words"),chapters=+f.get("chapters"),p=db.projects.find(x=>x.id===selected);if(p){p.words+=words;p.chapters+=chapters;db.logs.push({projectId:p.id,date:today(),words,chapters})}save();e.target.reset();$("logDialog").close();render()};
-function exportData(){let blob=new Blob([JSON.stringify(db,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="inkquest-backup.json";a.click();URL.revokeObjectURL(a.href)}$("exportBtn").onclick=exportData;$("backupBtn").onclick=exportData;$("importFile").onchange=async e=>{let file=e.target.files[0];if(!file)return;try{let x=JSON.parse(await file.text());if(!Array.isArray(x.projects)||!Array.isArray(x.logs))throw Error();db=x;save();render();alert("Backup restored.")}catch{alert("That backup file is not valid.")}e.target.value=""};
-if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});render();
+const KEY="inkquest-v1", $=id=>document.getElementById(id), fmt=n=>Number(n||0).toLocaleString();
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const date=s=>new Date(s+"T12:00:00"), today=()=>iso(new Date()), add=(s,n)=>{const d=date(s);d.setDate(d.getDate()+n);return iso(d)}, gap=(a,b)=>Math.round((date(b)-date(a))/864e5);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const sum=list=>list.reduce((s,x)=>s+x.words,0);
+let db={projects:[],logs:[]}, editing=null, logging=null;
+function upgrade(data){
+  data.projects.forEach(p=>{
+    const logs=data.logs.filter(x=>x.projectId===p.id);
+    p.startDate??=[iso(new Date(p.id)),...logs.map(x=>x.date)].sort()[0];
+    p.startWords??=Math.max(0,p.words-sum(logs));
+    p.status??="Active";
+  });
+  return data;
+}
+try{db=upgrade(JSON.parse(localStorage.getItem(KEY))||db)}catch{alert("Saved data could not be read. Don't add anything until you've restored a backup.")}
+const save=()=>{localStorage.setItem(KEY,JSON.stringify(db));render()};
+
+function pace(p){
+  const left=Math.max(0,p.goal-p.words);
+  if(!left)return "Word goal reached";
+  if(p.status==="Paused")return "Paused";
+  if(!p.deadline)return `${fmt(left)} words left. Add a deadline to see your pace.`;
+  const t=today(), days=gap(t,p.deadline)+1;
+  if(days<=0)return `Deadline passed with ${fmt(left)} words left`;
+  const total=Math.max(1,gap(p.startDate,p.deadline)+1), done=Math.min(total,Math.max(0,gap(p.startDate,t)));
+  const expected=p.startWords+(p.goal-p.startWords)*done/total, daily=Math.ceil(left/days);
+  const state=p.words<expected?"Behind schedule":p.words>expected+daily?"Ahead of schedule":"On schedule";
+  return `<b>${state}</b><br>${fmt(daily)} a day, ${fmt(Math.min(left,daily*7))} a week, ${fmt(Math.min(left,daily*30))} per 30 days. ${days} days left, including today.`;
+}
+function goals(p){
+  if(p.status!=="Active")return "";
+  const t=today(), week=add(t,-((date(t).getDay()+6)%7)), month=t.slice(0,8)+"01";
+  const periods=[["Today",p.daily,t,add(t,-1),"Yesterday"],["This week",p.weekly,week,add(week,-7),"Last week"],["This month",p.monthly,month,add(month,-1).slice(0,8)+"01","Last month"]];
+  const words=(from,to)=>sum(db.logs.filter(x=>x.projectId===p.id&&x.date>=from&&x.date<to));
+  return periods.filter(x=>x[1]>0).map(([name,goal,from,prev,prevName])=>{
+    const now=words(from,add(t,1)), past=p.startDate<=prev?` · ${prevName}: ${words(prev,from)>=goal?"achieved":"not achieved"}`:"";
+    return `<div class="goal">${name}: ${fmt(now)} / ${fmt(goal)} ${now>=goal?"✓ achieved":"(in progress)"}${past}</div>`;
+  }).join("");
+}
+function render(){
+  const words=db.projects.reduce((s,p)=>s+p.words,0), xp=Math.floor(words/100);
+  $("totalWords").textContent=fmt(words);
+  $("todayWords").textContent=fmt(sum(db.logs.filter(x=>x.date===today())));
+  $("activeCount").textContent=db.projects.filter(p=>p.status==="Active").length;
+  $("xp").textContent=fmt(xp)+" XP";
+  $("rank").textContent=xp>=1000?"LEGEND":xp>=500?"MASTER":xp>=200?"VETERAN":xp>=50?"ADVENTURER":"NOVICE";
+  $("projects").innerHTML=db.projects.map(p=>{
+    const pct=Math.min(100,Math.floor(p.words/p.goal*100));
+    return `<article class="project"><div class="projecttop"><div><h3>${esc(p.title)}</h3><span class="tag">${esc(p.genre||"Uncategorized")} · ${esc(p.status)}</span></div><strong class="percent">${pct}%</strong></div><div class="bar"><i style="width:${pct}%"></i></div><div class="projectmeta"><span>${fmt(p.words)} / ${fmt(p.goal)} words</span><span>${fmt(p.chapters)}${p.chapterGoal?" / "+fmt(p.chapterGoal):""} chapters</span></div><p class="muted">${pace(p)}</p>${goals(p)}<div class="actions"><button data-log="${+p.id}">＋ Log progress</button><button data-edit="${+p.id}">Edit</button></div></article>`;
+  }).join("")||'<div class="empty">Create a writing project to begin your first quest.</div>';
+  const days=Array.from({length:7},(_,i)=>add(today(),i-6)), vals=days.map(d=>sum(db.logs.filter(x=>x.date===d))), max=Math.max(1,...vals);
+  $("chart").innerHTML=vals.map((v,i)=>`<div class="chartcol" title="${v} words"><i style="height:${Math.max(3,v/max*88)}%"></i><small>${"SMTWTFS"[date(days[i]).getDay()]}</small></div>`).join("");
+  $("history").innerHTML=db.logs.map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)||b[1]-a[1]).slice(0,30).map(([x,i])=>`<div class="entry"><span>${esc(x.date)} · ${esc(db.projects.find(p=>p.id===x.projectId)?.title)}<br>${fmt(x.words)} words, ${fmt(x.chapters)} ch. ${esc(x.notes)}</span><button class="ghost" data-remove="${i}">Delete</button></div>`).join("")||'<p class="muted">No entries yet.</p>';
+}
+const pf=$("projectForm"), lf=$("logForm"), nums=["goal","chapters","chapterGoal","daily","weekly","monthly"];
+function openProject(p){
+  editing=p;pf.reset();pf.elements.startDate.value=today();
+  if(p){for(const k of ["title","genre","description","deadline","startDate","status",...nums])pf.elements[k].value=p[k]??0;pf.elements.start.value=p.startWords}
+  $("deleteBtn").hidden=!p;pf.querySelector("h2").textContent=p?"Edit project":"Create a project";$("projectDialog").showModal();
+}
+$("addBtn").onclick=()=>openProject(null);
+pf.onsubmit=e=>{
+  e.preventDefault();const f=Object.fromEntries(new FormData(pf));
+  if(f.deadline&&f.deadline<f.startDate)return alert("The deadline can't be before the start date.");
+  for(const k of nums)f[k]=+f[k]||0;
+  const start=+f.start||0;delete f.start;
+  if(editing)Object.assign(editing,f,{words:Math.max(0,editing.words+start-editing.startWords),startWords:start});
+  else db.projects.push({...f,id:Date.now(),words:start,startWords:start});
+  $("projectDialog").close();save();
+};
+$("deleteBtn").onclick=()=>{
+  if(!confirm(`Delete "${editing.title}" and its history?`))return;
+  db.projects=db.projects.filter(p=>p!==editing);db.logs=db.logs.filter(x=>x.projectId!==editing.id);$("projectDialog").close();save();
+};
+$("projects").onclick=e=>{
+  const b=e.target.closest("button");if(!b)return;
+  const p=db.projects.find(x=>x.id===+(b.dataset.log||b.dataset.edit));
+  if(b.dataset.edit)return openProject(p);
+  logging=p;lf.reset();lf.elements.date.value=lf.elements.date.max=today();$("logProjectName").textContent=p.title;$("logDialog").showModal();
+};
+lf.onsubmit=e=>{
+  e.preventDefault();const f=Object.fromEntries(new FormData(lf)), x={projectId:logging.id,date:f.date,words:+f.words,chapters:+f.chapters||0,notes:f.notes.trim()};
+  logging.words+=x.words;logging.chapters+=x.chapters;if(x.date<logging.startDate)logging.startDate=x.date;
+  db.logs.push(x);$("logDialog").close();save();
+};
+$("history").onclick=e=>{
+  const i=e.target.dataset.remove;if(i===undefined||!confirm("Delete this entry?"))return;
+  const [x]=db.logs.splice(+i,1), p=db.projects.find(p=>p.id===x.projectId);
+  if(p){p.words=Math.max(0,p.words-x.words);p.chapters=Math.max(0,p.chapters-x.chapters)}save();
+};
+document.querySelectorAll(".close").forEach(b=>b.onclick=()=>b.closest("dialog").close());
+$("exportBtn").onclick=$("backupBtn").onclick=()=>{
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:"application/json"}));a.download="inkquest-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("importFile").onchange=async e=>{
+  try{const x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.projects)||!Array.isArray(x.logs))throw 0;
+    if(confirm("Replace current data with this backup?")){db=upgrade(x);save()}
+  }catch{alert("That backup file is not valid.")}
+  e.target.value="";
+};
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
+render();
