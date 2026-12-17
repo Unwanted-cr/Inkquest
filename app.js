@@ -14,7 +14,14 @@ function upgrade(data){
   return data;
 }
 try{db=upgrade(JSON.parse(localStorage.getItem(KEY))||db)}catch{alert("Saved data could not be read. Don't add anything until you've restored a backup.")}
-const save=()=>{localStorage.setItem(KEY,JSON.stringify(db));render()};
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open("inkquest",1);r.onupgradeneeded=()=>r.result.createObjectStore("data");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function idbSave(data){const store=(await idb()).transaction("data","readwrite").objectStore("data");store.put(data,KEY)}
+const save=()=>{
+  db.updated=Date.now();
+  let local=true;try{localStorage.setItem(KEY,JSON.stringify(db))}catch{local=false}
+  idbSave(JSON.parse(JSON.stringify(db))).catch(()=>{if(!local)alert("Could not save. Export a backup now.")});
+  render();
+};
 
 function pace(p){
   const left=Math.max(0,p.goal-p.words);
@@ -159,7 +166,7 @@ function render(){
   $("rank").textContent=xp>=8000?"WORLDBUILDER":xp>=5000?"IMMORTAL":xp>=1500?"MYTHIC":xp>=1000?"LEGEND":xp>=500?"MASTER":xp>=200?"VETERAN":xp>=50?"ADVENTURER":"NOVICE";
   $("projects").innerHTML=db.projects.map(p=>{
     const pct=Math.min(100,Math.floor(p.words/p.goal*100));
-    return `<article class="project"><div class="projecttop"><div><h3>${esc(p.title)}</h3><span class="tag">${esc(p.genre||"Uncategorized")} · ${esc(p.status)}</span></div><strong class="percent">${pct}%</strong></div><div class="bar"><i style="width:${pct}%"></i></div><div class="projectmeta"><span>${fmt(p.words)} / ${fmt(p.goal)} words</span><span>${fmt(p.chapters)}${p.chapterGoal?" / "+fmt(p.chapterGoal):""} chapters</span></div><p class="muted">${pace(p)}</p>${goals(p)}<div class="actions"><button data-log="${+p.id}">＋ Log progress</button><button data-edit="${+p.id}">Edit</button></div></article>`;
+    return `<article class="project">${p.cover?.startsWith("data:image/")?`<img src="${esc(p.cover)}" alt="" style="display:block;width:100%;height:180px;object-fit:cover;border-radius:12px;margin-bottom:12px">`:""}<div class="projecttop"><div><h3>${esc(p.title)}</h3><span class="tag">${esc(p.genre||"Uncategorized")} · ${esc(p.status)}</span></div><strong class="percent">${pct}%</strong></div><div class="bar"><i style="width:${pct}%"></i></div><div class="projectmeta"><span>${fmt(p.words)} / ${fmt(p.goal)} words</span><span>${fmt(p.chapters)}${p.chapterGoal?" / "+fmt(p.chapterGoal):""} chapters</span></div><p class="muted">${pace(p)}</p>${goals(p)}<div class="actions"><button data-log="${+p.id}">＋ Log progress</button><button data-edit="${+p.id}">Edit</button></div></article>`;
   }).join("")||'<div class="empty">Create a writing project to begin your first quest.</div>';
   drawChart();
   drawBadges();
@@ -169,8 +176,24 @@ function render(){
   $("history").innerHTML=db.logs.map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)||b[1]-a[1]).slice(0,30).map(([x,i])=>`<div class="entry"><span>${esc(x.date)} · ${esc(db.projects.find(p=>p.id===x.projectId)?.title)}<br>${fmt(x.words)} words, ${fmt(x.chapters)} ch. ${esc(x.notes)}</span><button class="ghost" data-remove="${i}">Delete</button></div>`).join("")||'<p class="muted">No entries yet.</p>';
 }
 const pf=$("projectForm"), lf=$("logForm"), nums=["goal","chapters","chapterGoal","daily","weekly","monthly"];
+let cover="";
+const coverBox=document.createElement("div");
+coverBox.innerHTML='<label class="muted">Cover image<input id="coverInput" type="file" accept="image/*"></label><button type="button" id="coverRemove" class="secondary full">Remove cover</button>';
+$("deleteBtn").before(coverBox);
+$("coverRemove").onclick=()=>{cover="";$("coverInput").value="";$("coverRemove").hidden=true};
+$("coverInput").onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  const img=new Image(), url=URL.createObjectURL(file);
+  img.onload=()=>{
+    const c=document.createElement("canvas"), k=Math.min(1,480/Math.max(img.width,img.height));
+    c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    cover=c.toDataURL("image/jpeg",.8);$("coverRemove").hidden=false;URL.revokeObjectURL(url);
+  };
+  img.onerror=()=>alert("That image could not be opened.");
+  img.src=url;
+};
 function openProject(p){
-  editing=p;pf.reset();pf.elements.startDate.value=today();
+  editing=p;pf.reset();cover=p?.cover||"";$("coverRemove").hidden=!cover;pf.elements.startDate.value=today();
   if(p){for(const k of ["title","genre","description","deadline","startDate","status",...nums])pf.elements[k].value=p[k]??0;pf.elements.start.value=p.startWords}
   $("deleteBtn").hidden=!p;pf.querySelector("h2").textContent=p?"Edit project":"Create a project";$("projectDialog").showModal();
 }
@@ -179,6 +202,7 @@ pf.onsubmit=e=>{
   e.preventDefault();const f=Object.fromEntries(new FormData(pf));
   if(f.deadline&&f.deadline<f.startDate)return alert("The deadline can't be before the start date.");
   for(const k of nums)f[k]=+f[k]||0;
+  f.cover=cover;
   const start=+f.start||0;delete f.start;
   if(editing)Object.assign(editing,f,{words:Math.max(0,editing.words+start-editing.startWords),startWords:start});
   else db.projects.push({...f,id:Date.now(),words:start,startWords:start});
@@ -206,6 +230,8 @@ $("history").onclick=e=>{
 };
 document.querySelectorAll(".close").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("exportBtn").onclick=$("backupBtn").onclick=()=>{
+  try{localStorage.setItem("inkquest-backup-at",Date.now())}catch{}
+  if($("nudge"))$("nudge").hidden=true;
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:"application/json"}));a.download="inkquest-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 $("importFile").onchange=async e=>{
@@ -217,4 +243,20 @@ $("importFile").onchange=async e=>{
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
 
 render();
+async function loadStored(){
+  const open=await idb();
+  const stored=await new Promise((ok,no)=>{const r=open.transaction("data").objectStore("data").get(KEY);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+  if(stored&&(!db.projects.length&&!db.updated||stored.updated>(db.updated||0))){db=upgrade(stored);render()}
+  else if(db.projects.length)await idbSave(db);
+  navigator.storage?.persist?.();
+}
+function nudge(){
+  const last=+localStorage.getItem("inkquest-backup-at")||0;
+  if(!db.logs.length||Date.now()-last<7*864e5)return;
+  const box=document.createElement("section");box.id="nudge";box.className="panel";
+  box.innerHTML='<p><b>Back up your story progress.</b><br>No backup exported in the last 7 days.</p><button class="primary full">Export backup</button>';
+  box.querySelector("button").onclick=()=>$("exportBtn").click();
+  $("projects").before(box);
+}
+if(typeof indexedDB!=="undefined")loadStored().catch(()=>{}).then(nudge);
  
