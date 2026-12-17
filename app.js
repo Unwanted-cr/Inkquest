@@ -259,4 +259,7 @@ function nudge(){
   $("projects").before(box);
 }
 if(typeof indexedDB!=="undefined")loadStored().catch(()=>{}).then(nudge);
+const VERSION="0.3.0";
+const versionTag=document.createElement("p");versionTag.className="muted";versionTag.style.textAlign="center";versionTag.textContent="InkQuest v"+VERSION;
+$("projects").before(versionTag);
  
