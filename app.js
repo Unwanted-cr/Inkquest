@@ -66,9 +66,49 @@ function drawBadges(){
   const days=[...new Set(db.logs.map(x=>x.date))].sort().filter(met);
   let run=0,best=0,prev;for(const d of days){run=prev&&add(prev,1)===d?run+1:1;best=Math.max(best,run);prev=d}
   const current=prev&&gap(prev,today())<=1?run:0, total=sum(db.logs);
-  const list=[["First Words","Record a writing session",total>0],["First Chapter","Complete a chapter",db.logs.some(x=>x.chapters>0)],["Word Warrior","Log 10,000 words",total>=10000],["Consistent Writer","Meet a daily goal 7 days in a row",best>=7],["Marathon Writer","Log 50,000 words",total>=50000],["Novel Finisher","Complete a project",db.projects.some(p=>p.status==="Completed"||p.words>=p.goal)]];
-  badges.innerHTML=`<h2>Streak and achievements</h2><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p>`+list.map(([n,how,ok])=>`<div class="entry" style="opacity:${ok?1:.45}"><span><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}</span></div>`).join("");
+  const chapters=db.logs.reduce((s,x)=>s+x.chapters,0);
+  const finish=Math.max(0,...db.projects.map(p=>p.status==="Completed"?100:Math.min(100,Math.floor(p.words/p.goal*100))));
+  const list=[["First Words","Record a writing session",total>0?1:0,1],["First Chapter","Complete a chapter",chapters,1],["Word Warrior","Log 10,000 words",total,10000],["Consistent Writer","Meet a daily goal 7 days in a row",best,7],["Marathon Writer","Log 50,000 words",total,50000],["Novel Finisher","Complete a project",finish,100]];
+  badges.innerHTML=`<h2>Streak and achievements</h2><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p>`+list.map(([n,how,have,need])=>{const v=Math.min(have,need),ok=have>=need;return `<div class="entry" style="display:block"><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}<div class="bar"><i style="width:${v/need*100}%"></i></div><small>${need===100?v+"%":fmt(v)+" / "+fmt(need)}</small></div>`}).join("");
+  const done=list.filter(x=>x[2]>=x[3]).map(x=>x[0]), seen=JSON.parse(localStorage.getItem("inkquest-badges")||"null");
+  if(seen)done.filter(n=>!seen.includes(n)).forEach(n=>queue.push(n));
+  localStorage.setItem("inkquest-badges",JSON.stringify([...new Set([...(seen||[]),...done])]));
+  celebrate();
 }
+const css=document.createElement("style");
+css.textContent=".unlock{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:#05050be6;text-align:center}.unlock div{animation:pop .7s cubic-bezier(.2,1.6,.4,1)}.unlock span{display:block;font-size:90px;animation:spin 1s ease-out}@keyframes pop{from{transform:scale(.2);opacity:0}}@keyframes spin{from{transform:rotate(-360deg)}}@media(prefers-reduced-motion:reduce){.unlock *{animation:none!important}}";
+document.head.append(css);
+const queue=[];let showing=false;
+function celebrate(){
+  if(showing||!queue.length)return;showing=true;
+  const o=document.createElement("div");o.className="unlock";
+  o.innerHTML=`<div><span>🏆</span><h2>Achievement unlocked!</h2><p>${queue.shift()}</p><p class="muted">Tap to continue</p></div>`;
+  o.onclick=()=>{o.remove();showing=false;celebrate()};
+  document.body.append(o);navigator.vibrate?.(200);
+}
+const timer=document.createElement("section");timer.className="panel";
+timer.innerHTML='<h2>Writing sprint</h2><select id="sprintProject" aria-label="Project"></select><select id="sprintLength" aria-label="Length"><option value="0">No limit (count up)</option><option value="15">15 minutes</option><option value="25">25 minutes</option><option value="45">45 minutes</option></select><p id="clock" style="font:700 48px Rajdhani,sans-serif;text-align:center;margin:12px 0">00:00</p><button id="sprintBtn" class="primary full">Start writing</button>';
+$("projects").before(timer);
+let sprint=JSON.parse(localStorage.getItem("inkquest-sprint")||"null"), buzzed=false;
+function tick(){
+  $("sprintBtn").textContent=sprint?"Stop and log words":"Start writing";
+  const secs=sprint?Math.floor((Date.now()-sprint.start)/1000):0, limit=sprint?sprint.minutes*60:0, shown=limit?Math.max(0,limit-secs):secs;
+  $("clock").textContent=String(Math.floor(shown/60)).padStart(2,"0")+":"+String(shown%60).padStart(2,"0");
+  if(limit&&secs>=limit&&!buzzed){buzzed=true;navigator.vibrate?.([300,150,300]);$("sprintBtn").textContent="Time's up! Log words"}
+  else if(limit&&secs>=limit)$("sprintBtn").textContent="Time's up! Log words";
+}
+function fillSprint(){$("sprintProject").innerHTML=db.projects.filter(p=>p.status==="Active").map(p=>`<option value="${+p.id}">${esc(p.title)}</option>`).join("");if(sprint)$("sprintProject").value=sprint.id}
+$("sprintBtn").onclick=()=>{
+  if(!sprint){
+    const id=+$("sprintProject").value;if(!id)return alert("Create an active project first.");
+    sprint={id,start:Date.now(),minutes:+$("sprintLength").value};buzzed=false;localStorage.setItem("inkquest-sprint",JSON.stringify(sprint));return tick();
+  }
+  const secs=(Date.now()-sprint.start)/1000, mins=Math.max(1,Math.round(sprint.minutes?Math.min(secs/60,sprint.minutes):secs/60)), p=db.projects.find(x=>x.id===sprint.id);
+  sprint=null;localStorage.removeItem("inkquest-sprint");tick();
+  if(!p)return;
+  logging=p;lf.reset();lf.elements.date.value=lf.elements.date.max=today();lf.elements.notes.value=`Sprint: ${mins} min`;$("logProjectName").textContent=p.title;$("logDialog").showModal();
+};
+setInterval(tick,1000);
 function render(){
   const words=db.projects.reduce((s,p)=>s+p.words,0), xp=Math.floor(words/100);
   $("totalWords").textContent=fmt(words);
@@ -82,6 +122,8 @@ function render(){
   }).join("")||'<div class="empty">Create a writing project to begin your first quest.</div>';
   drawChart();
   drawBadges();
+  fillSprint();
+  tick();
   $("history").innerHTML=db.logs.map((x,i)=>[x,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)||b[1]-a[1]).slice(0,30).map(([x,i])=>`<div class="entry"><span>${esc(x.date)} · ${esc(db.projects.find(p=>p.id===x.projectId)?.title)}<br>${fmt(x.words)} words, ${fmt(x.chapters)} ch. ${esc(x.notes)}</span><button class="ghost" data-remove="${i}">Delete</button></div>`).join("")||'<p class="muted">No entries yet.</p>';
 }
 const pf=$("projectForm"), lf=$("logForm"), nums=["goal","chapters","chapterGoal","daily","weekly","monthly"];
@@ -123,6 +165,17 @@ $("history").onclick=e=>{
 document.querySelectorAll(".close").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("exportBtn").onclick=$("backupBtn").onclick=()=>{
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:"application/json"}));a.download="inkquest-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("importFile").onchange=async e=>{
+  try{const x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.projects)||!Array.isArray(x.logs))throw 0;
+    if(confirm("Replace current data with this backup?")){db=upgrade(x);save()}
+  }catch{alert("That backup file is not valid.")}
+  e.target.value="";
+};
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
+
+render();
+d="inkquest-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 $("importFile").onchange=async e=>{
   try{const x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.projects)||!Array.isArray(x.logs))throw 0;
