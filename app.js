@@ -69,7 +69,8 @@ function drawBadges(){
   const chapters=db.logs.reduce((s,x)=>s+x.chapters,0);
   const finish=Math.max(0,...db.projects.map(p=>p.status==="Completed"?100:Math.min(100,Math.floor(p.words/p.goal*100))));
   const list=[["First Words","Record a writing session",total>0?1:0,1],["First Chapter","Complete a chapter",chapters,1],["Word Warrior","Log 10,000 words",total,10000],["Consistent Writer","Meet a daily goal 7 days in a row",best,7],["Marathon Writer","Log 50,000 words",total,50000],["Novel Finisher","Complete a project",finish,100]];
-  badges.innerHTML=`<h2>Streak and achievements</h2><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p>`+list.map(([n,how,have,need])=>{const v=Math.min(have,need),ok=have>=need;return `<div class="entry" style="display:block"><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}<div class="bar"><i style="width:${v/need*100}%"></i></div><small>${need===100?v+"%":fmt(v)+" / "+fmt(need)}</small></div>`}).join("");
+  const wasOpen=badges.querySelector("details")?.open;
+  badges.innerHTML=`<details${wasOpen?" open":""}><summary style="font:700 22px Rajdhani,sans-serif;cursor:pointer">Streak and achievements</summary><p class="muted">🔥 Current streak: ${current} days · Best: ${best} days</p>`+[...list].sort((a,b)=>Math.min(1,b[2]/b[3])-Math.min(1,a[2]/a[3])).map(([n,how,have,need])=>{const v=Math.min(have,need),ok=have>=need;return `<div class="entry" style="display:block"><b>${ok?"🏆":"🔒"} ${n}</b><br>${how}<div class="bar"><i style="width:${v/need*100}%"></i></div><small>${need===100?v+"%":fmt(v)+" / "+fmt(need)}</small></div>`}).join("")+"</details>";
   const done=list.filter(x=>x[2]>=x[3]).map(x=>x[0]), seen=JSON.parse(localStorage.getItem("inkquest-badges")||"null");
   if(seen)done.filter(n=>!seen.includes(n)).forEach(n=>queue.push(n));
   localStorage.setItem("inkquest-badges",JSON.stringify([...new Set([...(seen||[]),...done])]));
@@ -87,8 +88,9 @@ function celebrate(){
   document.body.append(o);navigator.vibrate?.(200);
 }
 const timer=document.createElement("section");timer.className="panel";
-timer.innerHTML='<h2>Writing sprint</h2><select id="sprintProject" aria-label="Project"></select><select id="sprintLength" aria-label="Length"><option value="0">No limit (count up)</option><option value="15">15 minutes</option><option value="25">25 minutes</option><option value="45">45 minutes</option></select><p id="clock" style="font:700 48px Rajdhani,sans-serif;text-align:center;margin:12px 0">00:00</p><button id="sprintBtn" class="primary full">Start writing</button>';
+timer.innerHTML='<details><summary style="font:700 22px Rajdhani,sans-serif;cursor:pointer">Writing sprint</summary><select id="sprintProject" aria-label="Project"></select><select id="sprintLength" aria-label="Length"><option value="0">No limit (count up)</option><option value="15">15 minutes</option><option value="25">25 minutes</option><option value="45">45 minutes</option></select><p id="clock" style="font:700 48px Rajdhani,sans-serif;text-align:center;margin:12px 0">00:00</p><button id="sprintBtn" class="primary full">Start writing</button></details>';
 $("projects").before(timer);
+if(localStorage.getItem("inkquest-sprint"))timer.innerHTML=timer.innerHTML.replace("<details>","<details open>");
 let sprint=JSON.parse(localStorage.getItem("inkquest-sprint")||"null"), buzzed=false;
 function tick(){
   $("sprintBtn").textContent=sprint?"Stop and log words":"Start writing";
